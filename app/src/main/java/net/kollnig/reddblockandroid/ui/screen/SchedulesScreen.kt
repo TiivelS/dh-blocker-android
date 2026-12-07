@@ -29,6 +29,7 @@ import java.util.Locale
 import net.kollnig.reddblockandroid.R
 import net.kollnig.reddblockandroid.data.Schedule
 import net.kollnig.reddblockandroid.data.ScheduleTiming
+import net.kollnig.reddblockandroid.schedule.CalendarSchedules
 import net.kollnig.reddblockandroid.schedule.Schedules
 import net.kollnig.reddblockandroid.ui.theme.*
 
@@ -43,6 +44,7 @@ fun SchedulesScreen(
     val context = LocalContext.current
     var schedules by remember { mutableStateOf(Schedules.getAll()) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    val calendarRevision by CalendarSchedules.revision.collectAsState()
 
     fun refreshSchedules() {
         val now = System.currentTimeMillis()
@@ -60,6 +62,7 @@ fun SchedulesScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                CalendarSchedules.schedulesChanged()
                 refreshSchedules()
             }
         }
@@ -146,6 +149,7 @@ fun SchedulesScreen(
                 }
                 items(schedules, key = { it.id }) { schedule ->
                     @Suppress("UNUSED_EXPRESSION") refreshTick
+                    @Suppress("UNUSED_EXPRESSION") calendarRevision
                     val isActive = Schedules.isScheduleActive(schedule.id)
                     ScheduleItem(
                             schedule = schedule,
@@ -291,6 +295,7 @@ private fun buildScheduleDescription(schedule: Schedule): String {
 
     when (schedule.timing.type) {
         ScheduleTiming.ScheduleType.MANUAL -> parts.add(stringResource(R.string.manual))
+        ScheduleTiming.ScheduleType.CALENDAR -> parts.add(calendarTimingSummary(schedule.timing.calendarName))
         ScheduleTiming.ScheduleType.DAILY -> {
             schedule.timing.time?.let { start ->
                 schedule.timing.endTime?.let { end ->

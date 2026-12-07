@@ -50,6 +50,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +78,7 @@ import net.kollnig.reddblockandroid.R
 import net.kollnig.reddblockandroid.BuildConfig
 import net.kollnig.reddblockandroid.data.Schedule
 import net.kollnig.reddblockandroid.data.ScheduleTiming
+import net.kollnig.reddblockandroid.schedule.CalendarSchedules
 import net.kollnig.reddblockandroid.schedule.Schedules
 import net.kollnig.reddblockandroid.ui.theme.BadgeGreen
 import net.kollnig.reddblockandroid.ui.theme.FocusSpaceAccentPalette
@@ -98,6 +100,7 @@ fun HomeScreen(
     var isAccessibilityEnabled by remember { mutableStateOf(context.isAccessibilityServiceEnabled()) }
     var schedules by remember { mutableStateOf(Schedules.getAll()) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    val calendarRevision by CalendarSchedules.revision.collectAsState()
     var isMenuExpanded by remember { mutableStateOf(false) }
     var chineseModeEnabled by remember { mutableStateOf(prefs.getBoolean("debug_chinese_mode_enabled", true)) }
     var showAccessibilityDialog by remember { mutableStateOf(false) }
@@ -167,6 +170,7 @@ fun HomeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isAccessibilityEnabled = context.isAccessibilityServiceEnabled()
+                CalendarSchedules.schedulesChanged()
                 refreshSchedules()
             }
         }
@@ -346,6 +350,7 @@ fun HomeScreen(
             } else {
                 schedules.forEachIndexed { index, schedule ->
                     @Suppress("UNUSED_EXPRESSION") refreshTick
+                    @Suppress("UNUSED_EXPRESSION") calendarRevision
                     val isActive = Schedules.isScheduleActive(schedule.id)
                     ScheduleItem(
                         schedule = schedule,
@@ -511,6 +516,7 @@ private fun ScheduleItem(
 private fun focusSpaceTimingSummary(schedule: Schedule): String {
     return when (schedule.timing.type) {
         ScheduleTiming.ScheduleType.MANUAL -> stringResource(R.string.focus_space_manual_summary)
+        ScheduleTiming.ScheduleType.CALENDAR -> calendarTimingSummary(schedule.timing.calendarName)
         ScheduleTiming.ScheduleType.DAILY -> {
             val start = schedule.timing.time?.toString() ?: ""
             val end = schedule.timing.endTime?.toString() ?: ""

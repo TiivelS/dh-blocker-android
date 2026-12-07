@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="PackageVisibilityPolicy,QueryAllPackagesPermission" />
@@ -29,7 +31,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="@string/launcher_name"
+            android:label="${launcherLabel}"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.ReDDBlockAndroid">
             <intent-filter>
@@ -61,6 +63,15 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/blocker_configuration" />
         </service>
+
+        <receiver android:name=".schedule.CalendarRefreshReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.startup.InitializationProvider"

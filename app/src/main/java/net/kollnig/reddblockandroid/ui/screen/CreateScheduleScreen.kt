@@ -1,7 +1,13 @@
 package net.kollnig.reddblockandroid.ui.screen
 
+import android.Manifest
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,7 +50,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +81,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,12 +95,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.kollnig.reddblockandroid.R
 import net.kollnig.reddblockandroid.data.Schedule
 import net.kollnig.reddblockandroid.data.ScheduleTiming
 import net.kollnig.reddblockandroid.data.WordCount
+import net.kollnig.reddblockandroid.schedule.CalendarSchedules
 import net.kollnig.reddblockandroid.schedule.Schedules
 import net.kollnig.reddblockandroid.ui.theme.SoftRed
 import net.kollnig.reddblockandroid.ui.theme.TextHint
@@ -120,7 +132,7 @@ fun CreateScheduleScreen(
     val existingSchedule = scheduleId?.let { Schedules.get(it) }
 
     var scheduleName by remember { mutableStateOf(existingSchedule?.name ?: "") }
-    var scheduleType by remember {
+    var scheduleType by rememberSaveable {
         mutableStateOf(existingSchedule?.timing?.type ?: ScheduleTiming.ScheduleType.WEEKLY)
     }
     var selectedTime by remember {
@@ -132,6 +144,13 @@ fun CreateScheduleScreen(
     var selectedDays by remember {
         mutableStateOf(existingSchedule?.timing?.daysOfWeek ?: emptySet())
     }
+    var calendarKey by rememberSaveable { mutableStateOf(existingSchedule?.timing?.calendarKey) }
+    var calendarName by rememberSaveable { mutableStateOf(existingSchedule?.timing?.calendarName) }
+    var calendarPermission by remember { mutableStateOf(CalendarSchedules.hasPermission(context)) }
+    var calendars by remember { mutableStateOf<List<CalendarSchedules.CalendarOption>?>(null) }
+    var loadingCalendars by remember { mutableStateOf(false) }
+    var calendarMenuExpanded by remember { mutableStateOf(false) }
+    var calendarReload by remember { mutableIntStateOf(0) }
     var blockedApps by remember { mutableStateOf(existingSchedule?.blockedApps ?: emptyList()) }
     var blockedWebsites by remember { mutableStateOf(existingSchedule?.blockedWebsites ?: emptyList()) }
     var frictionWordCount by remember { mutableIntStateOf(existingSchedule?.frictionWordCount ?: 15) }
@@ -144,6 +163,29 @@ fun CreateScheduleScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showStartTimePicker by remember { mutableStateOf(false) }
     var showEndTimePicker by remember { mutableStateOf(false) }
+
+    val calendarPermissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        calendarPermission = it
+        CalendarSchedules.schedulesChanged()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        calendarPermission = CalendarSchedules.hasPermission(context)
+        calendarReload++
+    }
+    val usesCalendar = scheduleType == ScheduleTiming.ScheduleType.CALENDAR
+    val usesClock = scheduleType == ScheduleTiming.ScheduleType.DAILY ||
+        scheduleType == ScheduleTiming.ScheduleType.WEEKLY
+    LaunchedEffect(usesCalendar, calendarPermission, calendarReload) {
+        if (usesCalendar && calendarPermission) {
+            loadingCalendars = true
+            calendars = withContext(Dispatchers.IO) { CalendarSchedules.listCalendars(context) }
+        } else {
+            calendars = null
+        }
+        loadingCalendars = false
+    }
+    val selectedCalendar = calendars?.firstOrNull { it.key == calendarKey }
+    val canSaveSchedule = scheduleName.isNotBlank() && (!usesCalendar || selectedCalendar != null)
 
     val autoReenableOptions = listOf(
         0 to stringResource(R.string.auto_reenable_never),
@@ -178,11 +220,13 @@ fun CreateScheduleScreen(
     fun buildSchedule(): Schedule {
         val timing = ScheduleTiming(
             type = scheduleType,
-            timeHour = if (scheduleType != ScheduleTiming.ScheduleType.MANUAL) selectedTime.hour else null,
-            timeMinute = if (scheduleType != ScheduleTiming.ScheduleType.MANUAL) selectedTime.minute else null,
-            endTimeHour = if (scheduleType != ScheduleTiming.ScheduleType.MANUAL) selectedEndTime.hour else null,
-            endTimeMinute = if (scheduleType != ScheduleTiming.ScheduleType.MANUAL) selectedEndTime.minute else null,
-            daysOfWeek = if (scheduleType == ScheduleTiming.ScheduleType.WEEKLY) selectedDays else emptySet()
+            timeHour = selectedTime.hour.takeIf { usesClock },
+            timeMinute = selectedTime.minute.takeIf { usesClock },
+            endTimeHour = selectedEndTime.hour.takeIf { usesClock },
+            endTimeMinute = selectedEndTime.minute.takeIf { usesClock },
+            daysOfWeek = if (scheduleType == ScheduleTiming.ScheduleType.WEEKLY) selectedDays else emptySet(),
+            calendarKey = selectedCalendar?.key.takeIf { usesCalendar },
+            calendarName = selectedCalendar?.name.takeIf { usesCalendar }
         )
         return Schedule(
             id = existingSchedule?.id ?: UUID.randomUUID().toString(),
@@ -207,6 +251,7 @@ fun CreateScheduleScreen(
         if (!updated.blockedWebsites.containsAll(original.blockedWebsites)) return false
         if (updated.frictionWordCount < original.frictionWordCount) return false
         if (updated.timing.type != original.timing.type) return false
+        if (updated.timing.calendarKey != original.timing.calendarKey) return false
         if (updated.timing.timeHour != original.timing.timeHour ||
             updated.timing.timeMinute != original.timing.timeMinute ||
             updated.timing.endTimeHour != original.timing.endTimeHour ||
@@ -218,7 +263,7 @@ fun CreateScheduleScreen(
     }
 
     fun saveSchedule() {
-        if (scheduleName.isBlank()) return
+        if (!canSaveSchedule || (usesCalendar && !CalendarSchedules.hasPermission(context))) return
         if (!commitInlineWebsite()) return
         val schedule = buildSchedule()
         if (existingSchedule != null &&
@@ -251,6 +296,7 @@ fun CreateScheduleScreen(
         .joinToString(", ") { it.getDisplayName(TextStyle.SHORT, locale) }
     val whenSummary = when (scheduleType) {
         ScheduleTiming.ScheduleType.MANUAL -> stringResource(R.string.when_to_block_summary_manual)
+        ScheduleTiming.ScheduleType.CALENDAR -> calendarTimingSummary(selectedCalendar?.name ?: calendarName)
         ScheduleTiming.ScheduleType.DAILY -> stringResource(
             R.string.when_to_block_summary_daily,
             selectedTime.toString(),
@@ -310,7 +356,7 @@ fun CreateScheduleScreen(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    enabled = scheduleName.isNotBlank()
+                    enabled = canSaveSchedule
                 ) {
                     Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -493,13 +539,15 @@ fun CreateScheduleScreen(
                         SegmentedButton(
                             selected = scheduleType == type,
                             onClick = { scheduleType = type },
-                            shape = SegmentedButtonDefaults.itemShape(index, types.size)
+                            shape = SegmentedButtonDefaults.itemShape(index, types.size),
+                            icon = {}
                         ) {
                             Text(
                                 when (type) {
                                     ScheduleTiming.ScheduleType.DAILY -> stringResource(R.string.daily)
                                     ScheduleTiming.ScheduleType.WEEKLY -> stringResource(R.string.weekly)
                                     ScheduleTiming.ScheduleType.MANUAL -> stringResource(R.string.manual)
+                                    ScheduleTiming.ScheduleType.CALENDAR -> stringResource(R.string.calendar)
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -507,7 +555,69 @@ fun CreateScheduleScreen(
                         }
                     }
                 }
-                if (scheduleType != ScheduleTiming.ScheduleType.MANUAL) {
+                if (usesCalendar) {
+                    Spacer(Modifier.height(12.dp))
+                    when {
+                        !calendarPermission -> {
+                            Text(stringResource(R.string.calendar_permission_explanation))
+                            TextButton(onClick = { calendarPermissionRequest.launch(Manifest.permission.READ_CALENDAR) }) {
+                                Text(stringResource(R.string.calendar_grant_access))
+                            }
+                            TextButton(onClick = {
+                                context.startActivity(Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                ))
+                            }) { Text(stringResource(R.string.calendar_open_settings)) }
+                        }
+                        loadingCalendars -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        calendars == null -> {
+                            Text(stringResource(R.string.calendar_load_error))
+                            TextButton(onClick = { calendarReload++ }) {
+                                Text(stringResource(R.string.calendar_retry))
+                            }
+                        }
+                        calendars.orEmpty().isEmpty() -> Text(stringResource(R.string.calendar_none_available))
+                        else -> {
+                            ExposedDropdownMenuBox(
+                                expanded = calendarMenuExpanded,
+                                onExpandedChange = { calendarMenuExpanded = it }
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedCalendar?.name.orEmpty(),
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text(stringResource(R.string.calendar_select)) },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = calendarMenuExpanded) },
+                                    modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = calendarMenuExpanded,
+                                    onDismissRequest = { calendarMenuExpanded = false }
+                                ) {
+                                    calendars.orEmpty().forEach { calendar ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(calendar.name)
+                                                    if (calendar.account.isNotBlank() && calendar.account != calendar.name) {
+                                                        Text(calendar.account, style = MaterialTheme.typography.bodySmall)
+                                                    }
+                                                }
+                                            },
+                                            onClick = {
+                                                calendarKey = calendar.key
+                                                calendarName = calendar.name
+                                                calendarMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (usesClock) {
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -711,6 +821,13 @@ fun CreateScheduleScreen(
             }
         )
     }
+}
+
+@Composable
+internal fun calendarTimingSummary(name: String?): String = if (name == null) {
+    stringResource(R.string.calendar_select)
+} else {
+    stringResource(R.string.calendar_timing_summary, name)
 }
 
 @Composable

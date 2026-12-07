@@ -57,11 +57,15 @@ object ScheduleManager {
     }
 
     fun getScheduleStartTime(schedule: Schedule): Long? {
-        val now = LocalDateTime.now()
         val timing = schedule.timing
+        when (timing.type) {
+            ScheduleTiming.ScheduleType.CALENDAR ->
+                return timing.calendarKey?.let(CalendarSchedules::activeEventStart)
+            ScheduleTiming.ScheduleType.MANUAL -> return null
+            ScheduleTiming.ScheduleType.DAILY, ScheduleTiming.ScheduleType.WEEKLY -> Unit
+        }
 
-        if (timing.type == ScheduleTiming.ScheduleType.MANUAL) return null
-
+        val now = LocalDateTime.now()
         val startTime = timing.time ?: return null
         val endTime = timing.endTime ?: return null
 

@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">Digital Habits: Blocker</string>
     <string name="launcher_name">Blocker</string>
+    <string name="obtainium_launcher_name">Blocker (TiivelS)</string>
+    <string name="preview_launcher_name">Blocker Preview</string>
 
     <!-- Consent Screen -->
     <string name="accessibility_consent_title">Consent necessary</string>
@@ -51,6 +53,15 @@
     <string name="no_schedules">No schedules yet</string>
     <string name="no_schedules_desc">Tap + to create your first schedule</string>
     <string name="manual">Manual</string>
+    <string name="calendar">Calendar</string>
+    <string name="calendar_select">Select a calendar</string>
+    <string name="calendar_timing_summary">During events in %1$s</string>
+    <string name="calendar_permission_explanation">Allow calendar access to choose a calendar and block during its busy events.</string>
+    <string name="calendar_grant_access">Allow calendar access</string>
+    <string name="calendar_open_settings">Open app settings</string>
+    <string name="calendar_none_available">No calendars available. Add or sync a calendar in Android first.</string>
+    <string name="calendar_load_error">Could not load calendars.</string>
+    <string name="calendar_retry">Try again</string>
     <string name="daily">Daily</string>
     <string name="weekly">Weekly</string>
     <string name="daily_time_range">Daily %1$s – %2$s</string>

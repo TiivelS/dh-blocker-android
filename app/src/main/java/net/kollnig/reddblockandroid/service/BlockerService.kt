@@ -12,6 +12,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import net.kollnig.reddblockandroid.R
 import net.kollnig.reddblockandroid.UnlockActivity
+import net.kollnig.reddblockandroid.schedule.CalendarSchedules
 import net.kollnig.reddblockandroid.schedule.Schedules
 
 import net.kollnig.reddblockandroid.util.TamperProtection
@@ -48,6 +49,20 @@ class BlockerService : AccessibilityService() {
     private val onSettingsAccessGranted: () -> Unit = {
         settingsPageChecks.request(checkImmediately = true)
     }
+    private val onActiveCalendarsChanged: () -> Unit = {
+        lastCheckedUrl = null
+        lastUrlCheckTime = 0
+        if (!isScreenLocked()) {
+            val root = rootInActiveWindow
+            val pkg = root?.packageName?.toString()
+            root?.recycle()
+            if (pkg != null && pkg != packageName &&
+                (pkg !in SETTINGS_PACKAGES || !settingsPageChecks.request(checkImmediately = true))
+            ) {
+                checkPackage(pkg)
+            }
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -57,6 +72,8 @@ class BlockerService : AccessibilityService() {
             prefs = deviceContext.getSharedPreferences("prefs", MODE_PRIVATE)
         }
         TamperProtection.settingsAccess.onGranted = onSettingsAccessGranted
+        CalendarSchedules.onActiveCalendarsChanged = onActiveCalendarsChanged
+        CalendarSchedules.schedulesChanged()
         // Also restore the expiry check if the service reconnects during an access window.
         settingsPageChecks.request(checkImmediately = true)
     }
@@ -80,14 +97,20 @@ class BlockerService : AccessibilityService() {
         // Window state changes are only needed for the Settings guard above.
         if (isStateChange) return
 
+        checkPackage(pkg)
+    }
+
+    private fun checkPackage(pkg: String) {
+        val blockingSchedule = Schedules.findBlockingScheduleForApp(pkg)
+
         // Check for website blocking in supported browsers.
         // If the browser app itself is blocked, skip URL-based website handling
         // so the whole browser is gated as an app (go home on cancel) rather than
         // redirected to the digitalhabits.org focus page like a single blocked site.
-        if (isSupportedBrowser(pkg) && Schedules.findBlockingScheduleForApp(pkg) == null) {
+        if (isSupportedBrowser(pkg) && blockingSchedule == null) {
             val currentTime = System.currentTimeMillis()
             if (currentTime - lastUrlCheckTime >= URL_CHECK_THROTTLE_MS) {
-                val url = extractUrlFromEvent(event)
+                val url = extractUrl(pkg)
                 if (url != null) {
                     lastUrlCheckTime = currentTime
                     if (url != lastCheckedUrl) {
@@ -110,13 +133,12 @@ class BlockerService : AccessibilityService() {
         // Check app blocking
         if (shouldSkipPackage(pkg)) return
 
-        val blockingSchedule = Schedules.findBlockingScheduleForApp(pkg)
         if (blockingSchedule != null) {
             val now = System.currentTimeMillis()
             if (pkg != lastBlockedPkg || now - lastBlockedTime >= APP_BLOCK_THROTTLE_MS) {
                 lastBlockedPkg = pkg
                 lastBlockedTime = now
-                Log.d(TAG, "Blocking app $pkg by schedule: $blockingSchedule")
+                Log.d(TAG, "Blocking app $pkg by schedule: ${blockingSchedule.id}")
                 val appLabel = getAppLabel(pkg)
                 launchFrictionGate(blockingSchedule.id, blockingSchedule.name, appLabel, isWebsite = false)
             }
@@ -344,10 +366,10 @@ class BlockerService : AccessibilityService() {
         }
     }
 
-    private fun extractUrlFromEvent(event: AccessibilityEvent): String? {
+    private fun extractUrl(pkg: String): String? {
         val root = rootInActiveWindow ?: return null
         try {
-            val pkg = event.packageName?.toString() ?: return null
+            if (root.packageName?.toString() != pkg) return null
             val viewIds = browserUrlViewIds[pkg] ?: return null
             val knownUrlViewIds = viewIds.map { "$pkg:id/$it" } + viewIds
 
@@ -449,6 +471,9 @@ class BlockerService : AccessibilityService() {
 
     private fun cancelSettingsChecks() {
         settingsPageChecks.cancel()
+        if (CalendarSchedules.onActiveCalendarsChanged === onActiveCalendarsChanged) {
+            CalendarSchedules.onActiveCalendarsChanged = null
+        }
         if (TamperProtection.settingsAccess.onGranted === onSettingsAccessGranted) {
             TamperProtection.settingsAccess.onGranted = null
         }

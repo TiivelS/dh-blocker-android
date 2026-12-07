@@ -3,6 +3,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+def obtainiumVersion = providers.gradleProperty('obtainiumVersion')
+
 android {
     namespace 'net.kollnig.reddblockandroid'
     compileSdk 37
@@ -13,11 +15,25 @@ android {
         targetSdk 37
         versionCode 47
         versionName "1.0.2"
+        manifestPlaceholders.launcherLabel = '@string/launcher_name'
+
+        if (obtainiumVersion.isPresent()) {
+            applicationId "net.kollnig.reddblockandroid.tiivels"
+            versionCode providers.gradleProperty('obtainiumVersionCode').get().toInteger()
+            versionName obtainiumVersion.get()
+            manifestPlaceholders.launcherLabel = '@string/obtainium_launcher_name'
+        }
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            if (obtainiumVersion.isPresent()) {
+                applicationIdSuffix '.preview'
+                manifestPlaceholders.launcherLabel = '@string/preview_launcher_name'
+            }
+        }
         release {
             minifyEnabled true
             shrinkResources true

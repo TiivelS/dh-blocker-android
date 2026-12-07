@@ -22,6 +22,7 @@ import java.util.UUID
  * whether the current time falls within the schedule's time window. No
  * WorkManager activation/deactivation workers are needed — the accessibility
  * service checks the time on every event.
+ * Calendar schedules use event instances maintained by [CalendarSchedules].
  */
 object Schedules {
     private const val TAG = "Schedules"
@@ -217,6 +218,7 @@ object Schedules {
             schedules.forEach { put(scheduleToJson(it)) }
         }
         prefs.edit { putString(SCHEDULES_KEY, json.toString()) }
+        CalendarSchedules.schedulesChanged()
     }
 
     fun startSession(context: Context, schedule: Schedule) {
@@ -306,7 +308,7 @@ object Schedules {
      * Returns the name of the blocking schedule, or null if not blocked.
      *
      * For MANUAL schedules: checks active sessions.
-     * For DAILY/WEEKLY schedules: evaluates the time window in real-time.
+     * For timed and calendar schedules: checks the current blocking window.
      */
     fun isAppBlocked(packageName: String): Boolean {
         return findBlockingScheduleForApp(packageName) != null
@@ -327,7 +329,8 @@ object Schedules {
                     if (sessions.any { it.scheduleId == schedule.id }) return schedule
                 }
                 ScheduleTiming.ScheduleType.DAILY,
-                ScheduleTiming.ScheduleType.WEEKLY -> {
+                ScheduleTiming.ScheduleType.WEEKLY,
+                ScheduleTiming.ScheduleType.CALENDAR -> {
                     if (ScheduleManager.isScheduleActiveNow(schedule)) return schedule
                 }
             }
@@ -361,7 +364,8 @@ object Schedules {
                     if (sessions.any { it.scheduleId == schedule.id }) return schedule
                 }
                 ScheduleTiming.ScheduleType.DAILY,
-                ScheduleTiming.ScheduleType.WEEKLY -> {
+                ScheduleTiming.ScheduleType.WEEKLY,
+                ScheduleTiming.ScheduleType.CALENDAR -> {
                     if (ScheduleManager.isScheduleActiveNow(schedule)) return schedule
                 }
             }
@@ -380,7 +384,8 @@ object Schedules {
             ScheduleTiming.ScheduleType.MANUAL ->
                 getActiveSessions().any { it.scheduleId == scheduleId }
             ScheduleTiming.ScheduleType.DAILY,
-            ScheduleTiming.ScheduleType.WEEKLY ->
+            ScheduleTiming.ScheduleType.WEEKLY,
+            ScheduleTiming.ScheduleType.CALENDAR ->
                 ScheduleManager.isScheduleActiveNow(schedule)
         }
     }
@@ -399,7 +404,8 @@ object Schedules {
                 ScheduleTiming.ScheduleType.MANUAL ->
                     sessions.any { it.scheduleId == schedule.id }
                 ScheduleTiming.ScheduleType.DAILY,
-                ScheduleTiming.ScheduleType.WEEKLY ->
+                ScheduleTiming.ScheduleType.WEEKLY,
+                ScheduleTiming.ScheduleType.CALENDAR ->
                     ScheduleManager.isScheduleActiveNow(schedule)
             }
         }
@@ -478,7 +484,9 @@ object Schedules {
                     try { DayOfWeek.valueOf(arr.getString(it)) } catch (_: Exception) { null }
                 }.toSet()
             } ?: emptySet(),
-            isRecurring = timingJson.optBoolean("isRecurring", true)
+            isRecurring = timingJson.optBoolean("isRecurring", true),
+            calendarKey = timingJson.optString("calendarKey").takeIf { it.isNotBlank() },
+            calendarName = timingJson.optString("calendarName").takeIf { it.isNotBlank() }
         )
 
         val blockedApps = json.optJSONArray("blockedApps")?.let { arr ->
@@ -520,6 +528,8 @@ object Schedules {
                 s.daysOfWeek.forEach { put(it.name) }
             })
             put("isRecurring", s.isRecurring)
+            s.calendarKey?.let { put("calendarKey", it) }
+            s.calendarName?.let { put("calendarName", it) }
         })
 
         put("blockedApps", JSONArray(schedule.blockedApps))

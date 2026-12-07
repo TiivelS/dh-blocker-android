@@ -1,0 +1,103 @@
+name: Publish Obtainium APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (for example 1.0.3)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: obtainium-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'TiivelS/dh-blocker-android' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Calculate the Android version code
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          part='(0|[1-9][0-9]{0,2})'
+          if [[ ! "$VERSION" =~ ^$part\.$part\.$part$ ]]; then
+            echo '::error::Use major.minor.patch with each part between 0 and 999.'
+            exit 1
+          fi
+          code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+          if (( code == 0 )); then
+            echo '::error::Use a version higher than 0.0.0.'
+            exit 1
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test and build the unsigned APK
+        env:
+          VERSION: ${{ inputs.version }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease \
+            "-PobtainiumVersion=$VERSION" "-PobtainiumVersionCode=$VERSION_CODE"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: unsigned-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: unsigned-apk
+      - name: Install Android signing tools
+        run: sdkmanager 'build-tools;37.0.0'
+      - name: Sign and verify the APK
+        env:
+          OBTAINIUM_KEYSTORE: ${{ secrets.OBTAINIUM_KEYSTORE }}
+          OBTAINIUM_KEYSTORE_PASSWORD: ${{ secrets.OBTAINIUM_KEYSTORE_PASSWORD }}
+        run: |
+          : "${OBTAINIUM_KEYSTORE:?Set the base64-encoded keystore secret}"
+          : "${OBTAINIUM_KEYSTORE_PASSWORD:?Set the keystore password secret}"
+          keystore=$(mktemp)
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$OBTAINIUM_KEYSTORE" | base64 --decode > "$keystore"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/zipalign" -P 16 -f 4 app-release-unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias obtainium \
+            --ks-pass env:OBTAINIUM_KEYSTORE_PASSWORD --key-pass env:OBTAINIUM_KEYSTORE_PASSWORD \
+            --out digital-habits-blocker.apk aligned.apk
+          "$tools/apksigner" verify --verbose digital-habits-blocker.apk
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          latest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --json tagName --jq '.[].tagName' | sed -nE 's/^v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' | sort -V | tail -n 1)
+          if [[ -n "$latest" ]] && { [[ "$latest" == "$VERSION" ]] ||
+            [[ $(printf '%s\n' "$latest" "$VERSION" | sort -V | tail -n 1) != "$VERSION" ]]; }; then
+            echo '::error::Use a version higher than the latest published release.'
+            exit 1
+          fi
+          gh release create "v$VERSION" digital-habits-blocker.apk --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Digital Habits Blocker $VERSION" --generate-notes --latest

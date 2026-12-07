@@ -11,6 +11,7 @@ Built by computer scientists at the University of Oxford (Dr Ulrik Lyngs) and th
 - **Flexible Blocklists** — Create multiple schedules with custom sets of blocked apps and websites
 - **One-Off Blocks** — Quick blocks for immediate focus sessions
 - **Scheduled Blocks** — Set recurring blocks on specific days/times (e.g., block social media Mon–Fri 9am–5pm)
+- **Calendar Blocks** — Activate a focus space during busy events in a selected Android calendar
 - **Override Protection** — Configurable word-entry friction prevents impulsive unblocking
 - **Tamper Protection** — Enabled by default with a 10-word minimum (configurable in the settings menu; existing saved preferences are retained): while a block is active, opening the blocker's App info page (Force stop, Uninstall) or its accessibility settings resets Settings navigation before showing a friction gate. The required word count is the maximum of this minimum and all active schedules' word counts. Completion allows Settings access for one minute without pausing any schedule; lowering or disabling protection requires the same word count. Completing or cancelling the gate does not reopen the protected page. The earlier Back/Recents navigation reset was tested on a Pixel 9; the independent access window still needs device validation. Other Settings implementations may differ, and rapid taps before detection remain possible.
 - **Boot Persistence** — Schedules resume automatically after device restart
@@ -83,6 +84,7 @@ Schedules define which apps and websites are blocked and when. Each schedule can
 - **Manual activation** — Start/stop blocks on demand
 - **Daily schedule** — Block during specific hours every day
 - **Weekly schedule** — Block during specific hours on selected days
+- **Calendar schedule** — Choose Calendar under **When to block**, grant calendar access, and select a calendar. Busy recurring and all-day events count. Free, canceled, and declined events are skipped.
 - **Override friction** — Require typing a configurable number of random words before disabling
 
 Schedules are persisted via Room database and survive app restarts. A boot receiver re-registers alarms on device restart.
@@ -92,9 +94,18 @@ Schedules are persisted via Room database and survive app restarts. A boot recei
 | Permission | Purpose |
 |------------|---------|
 | Accessibility Service | **Required.** Detects app launches and browser URL navigation |
+| Calendar access | Reads events for calendar-based schedules. Required only for this schedule type. |
 | Notifications | Shows alerts when content is blocked |
 | Battery Optimization Exemption | Ensures reliable background operation |
 | Receive Boot Completed | Restores schedules after device restart |
+
+## Installing the fork with Obtainium
+
+In Obtainium, tap **Add App** and enter `https://github.com/TiivelS/dh-blocker-android`. Pick the APK from the latest [GitHub release](https://github.com/TiivelS/dh-blocker-android/releases). This build appears as **Blocker (TiivelS)** and can be installed alongside the upstream app. Enable the fork’s accessibility service after installation.
+
+The **Sync upstream** workflow checks upstream `main` every six hours and merges changes after the unit tests and debug build pass. A conflict or failed check leaves the fork at its previous commit. The workflow can also be run manually from the Actions tab.
+
+To publish an update, run **Publish Obtainium APK** from `main` with a version higher than the previous release. It uses repository secrets `OBTAINIUM_KEYSTORE` (a base64-encoded PKCS#12 keystore with alias `obtainium`) and `OBTAINIUM_KEYSTORE_PASSWORD` (the password for both the store and key). Keep a private backup of the keystore and reuse it for updates so Android accepts the new APK over the installed version.
 
 ## Project Structure
 

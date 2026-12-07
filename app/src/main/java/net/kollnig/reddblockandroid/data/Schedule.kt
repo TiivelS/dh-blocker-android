@@ -22,12 +22,15 @@ data class ScheduleTiming(
     val endTimeHour: Int? = null,
     val endTimeMinute: Int? = null,
     val daysOfWeek: Set<DayOfWeek> = emptySet(),
-    val isRecurring: Boolean = true
+    val isRecurring: Boolean = true,
+    val calendarKey: String? = null,
+    val calendarName: String? = null
 ) {
     enum class ScheduleType {
         DAILY,
         WEEKLY,
-        MANUAL
+        MANUAL,
+        CALENDAR
     }
 
     val time: LocalTime?
