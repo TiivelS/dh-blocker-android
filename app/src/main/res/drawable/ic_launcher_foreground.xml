@@ -11,10 +11,6 @@
       <clip-path
           android:pathData="M195,116h633v791h-633z"/>
       <path
-          android:pathData="M195,116h633v791h-633z"
-          android:fillColor="#8a181b"
-          android:fillAlpha="0"/>
-      <path
           android:pathData="M245,497h533v220h-533z"
           android:fillColor="#9DC6A1"/>
       <path
